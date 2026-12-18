@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bundle the DWD (centre 78) local Table B, versions 1-8, chosen per message by centre and local-table version
 - Decode each message with the Table B of its WMO master-table version (bundled from ecCodes, versions 0-44)
 - Support the CCITT IA5 width operator (`2-08-YYY`), used by NCEP `sfcshp` buoy (NC001102) and `saldrn` dumps
+  and by WMO WIS2 land SYNOP, ship and buoy messages
 
 ### Changed
 

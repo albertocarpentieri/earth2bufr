@@ -1634,6 +1634,43 @@ def test_ia5_width_operator_applies_to_compressed_strings(tmp_path: Path):
 
 
 @pytest.mark.rust
+def test_ia5_width_operator_inside_delayed_replication_with_2_01(tmp_path: Path):
+    """In a delayed group, 2-08-010 widens only the IA5 element and 2-01-130 only the numeric one.
+
+    Both operators are cancelled at the end of each occurrence, so the next occurrence sets them
+    again and the elements after the group are read with their Table B widths.
+    """
+    import earth2bufr
+
+    occurrences = [("ABCDEFGHIJ", 281.5), ("KLMNOPQRST", 279.25), ("UVWXYZ0123", 300.0)]
+    writer = BitWriter()
+    for subset in range(2):
+        writer.write_bits(len(occurrences) - subset, 8)  # 0-31-001: 3 occurrences, then 2
+        for name, temperature in occurrences[: len(occurrences) - subset]:
+            writer.write_ascii(name, 10)  # 2-08-010: 10 characters instead of 8
+            writer.write_bits(AIR_TEMPERATURE.encode_raw(temperature), AIR_TEMPERATURE.bit_width + 2)  # 2-01-130
+        writer.write_ascii(f"TAIL{subset:04d}", 8)
+        writer.write_bits(AIR_TEMPERATURE.encode_raw(270.0 + subset), AIR_TEMPERATURE.bit_width)
+    group = [desc(2, 1, 130), desc(2, 8, 10), AIRCRAFT_FLIGHT_NUMBER.descriptor, AIR_TEMPERATURE.descriptor]
+    group += [desc(2, 8, 0), desc(2, 1, 0)]
+    descriptors = [desc(1, len(group), 0), desc(0, 31, 1), *group]
+    descriptors += [AIRCRAFT_FLIGHT_NUMBER.descriptor, AIR_TEMPERATURE.descriptor]
+    path = _write_messages(
+        tmp_path, "ia5_width_delayed.bufr", [bufr_message(descriptors, writer.to_bytes(), num_subsets=2)]
+    )
+    for strict in (False, True):
+        with earth2bufr.open_bufr(path, strict=strict) as source:
+            batch = next(source.iter_batches())
+        expected = [occurrences, occurrences[:2]]
+        assert _column(batch, "B031001").to_pylist() == [
+            [{"B001006": name, "B012101": temperature} for name, temperature in subset] for subset in expected
+        ]
+        assert _column(batch, "B001006").to_pylist() == ["TAIL0000", "TAIL0001"]
+        assert _column(batch, "B012101").to_pylist() == [270.0, 271.0]
+        assert batch.schema.field("B001006").type == pa.string()
+
+
+@pytest.mark.rust
 def test_ia5_missing_is_null_and_blank_stays_blank(tmp_path: Path):
     """All-ones IA5 decodes as null in strict and permissive mode; a genuine blank stays blank."""
     import earth2bufr
